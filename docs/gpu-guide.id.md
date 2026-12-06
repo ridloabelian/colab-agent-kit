@@ -39,6 +39,7 @@
 ## 4. Playbook Workflow 5–8
 
 ### Workflow 5: Melatih Model Sendiri (Suara RVC & Fine-Tuning LoRA)
+* **Workflow Otomatis QLoRA (`workflows/lora-finetune/`):** Validasi & split dataset JSONL secara lokal (`prepare_dataset.py`, **0 CU**), jalankan uji coba 5 langkah (*smoke test*), lalu latih adapter di L4 lewat `./workflows/lora-finetune/run.sh`. Lihat [`workflows/lora-finetune/README.md`](../workflows/lora-finetune/README.md).
 * **Model Suara (RVC):** Pindahkan training suara ke L4 Colab memakai jatah CU bulanan daripada menyewa GPU berbayar di luar.
 * **Fine-Tuning LoRA LLM Kecil:** Melatih model beberapa miliar parameter selama 3–4 jam di L4 memakan sekitar **5–6 CU**.
 * **Catatan Praktis:** Untuk penulisan naratif/fiksi, menjaga kualitas dan hak cipta korpus sering kali merepotkan; memberi beberapa contoh gaya bahasa (*few-shot prompting*) ke Gemini atau Claude biasanya memberi hasil lebih baik.
@@ -48,8 +49,12 @@
 * **Pemberian Tag Otomatis Koleksi Gambar:** Gunakan model vision open-source (`Qwen2.5-VL` / `Florence-2`) di T4 untuk menulis deskripsi ribuan screenshot/materi B-roll (~2–3 CU).
 
 ### Workflow 7: Server API LLM Pribadi 96GB di GPU G4
-Jika berhasil merebut **G4 (96GB VRAM)** (~10 CU/jam, cukup ~20 jam untuk jatah 200 CU Pro):
-1. Jalankan server kompatibel OpenAI (`vLLM` / `SGLang`) pada `127.0.0.1:8000` di dalam VM Colab.
+Jika berhasil merebut **G4 (96GB VRAM)** (~10 CU/jam, cukup ~20 jam untuk jatah 200 CU Pro), gunakan workflow otomatis di [`workflows/g4-llm-server/README.md`](../workflows/g4-llm-server/README.md):
+```bash
+./workflows/g4-llm-server/run.sh --model Qwen/Qwen2.5-Coder-32B-Instruct-AWQ --fuse 2h --tunnel
+```
+Atau langkah manual:
+1. Jalankan server kompatibel OpenAI (`vLLM` / `SGLang`) pada `127.0.0.1:8000` di dalam VM Colab (`workflows/g4-llm-server/serve_remote.sh`).
 2. Teruskan port ke laptop lokal melalui `colab ssh`:
    ```bash
    colab ssh -s g4-llm -- -N -L 8000:127.0.0.1:8000

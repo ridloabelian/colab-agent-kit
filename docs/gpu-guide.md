@@ -40,6 +40,7 @@
 ## 4. Playbooks for Workflows 5–8
 
 ### Workflow 5: Training Custom Voice (RVC) or LoRA Fine-Tuning
+* **Automated QLoRA Workflow (`workflows/lora-finetune/`):** Validate Alpaca/chat JSONL datasets locally (`prepare_dataset.py` at **0 CU**), run a 5-step smoke test, and train adapters on Colab L4 via `./workflows/lora-finetune/run.sh`. See [`workflows/lora-finetune/README.md`](../workflows/lora-finetune/README.md).
 * **Voice Conversion (RVC):** Rent an L4 (or T4 for smaller datasets) instead of paying external GPU hourly rentals to train speaker voice weights, then convert vocals locally or on Colab.
 * **Small LLM LoRA Fine-Tuning:** Fine-tuning a few-billion-parameter open model with LoRA takes roughly **3–4 hours on an L4 (~5–6 CU)**.
 * **Reality Check:** For creative writing or domain style imitation, you need clean, high-volume, copyright-safe datasets—and few-shot prompting frontier models (Gemini/Claude) often outperforms small fine-tuned models.
@@ -49,8 +50,12 @@
 * **Screenshot / B-Roll Auto-Tagging:** Point a T4 at folders of untagged screenshots or B-roll using an open-weight vision-language model (`Qwen2.5-VL` or `Florence-2`) to generate searchable `.txt`/`.json` captions (~2–3 CU for tens of thousands of images).
 
 ### Workflow 7: Private 96GB LLM API on G4
-When you successfully snipe a **G4 (96GB VRAM)** runtime (~10 CU/hr, ~20 hours per 200-CU Pro allowance):
-1. Serve a quantized 300B+ MoE model via `vLLM` or `SGLang` on `127.0.0.1:8000` inside the Colab VM.
+When you successfully snipe a **G4 (96GB VRAM)** runtime (~10 CU/hr, ~20 hours per 200-CU Pro allowance), use the automated workflow in [`workflows/g4-llm-server/README.md`](../workflows/g4-llm-server/README.md):
+```bash
+./workflows/g4-llm-server/run.sh --model Qwen/Qwen2.5-Coder-32B-Instruct-AWQ --fuse 2h --tunnel
+```
+Or manually:
+1. Serve a quantized 300B+ MoE model via `vLLM` or `SGLang` on `127.0.0.1:8000` inside the Colab VM (`workflows/g4-llm-server/serve_remote.sh`).
 2. Tunnel the port back to your laptop via `colab ssh`:
    ```bash
    colab ssh -s g4-llm -- -N -L 8000:127.0.0.1:8000

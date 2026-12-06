@@ -53,11 +53,11 @@ Saat pertama kali dijalankan, `colab usage` membuka browser untuk otorisasi OAut
 | --- | --- | --- | --- |
 | 1 | **Upscale & Restorasi Video** | [`workflows/upscale-realesrgan/`](./workflows/upscale-realesrgan/README.md) (`upscale_video.py`, `run.sh`) | `L4` |
 | 2 | **Render 3D Blender OSM FPV + AI Restyling** | [`workflows/blender-fpv-render/`](./workflows/blender-fpv-render/README.md) (`build_city_scene.py`, `render_headless.py`, `run.sh`) | `L4` (atau `--relay-t4`) |
-| 3 | **Deploy ComfyUI + MiniMax H3** | [`workflows/comfyui-minimax/`](./workflows/comfyui-minimax/README.md) (`bootstrap_remote.sh`, `models.aria2.txt`, `run_background.py`) | `L4` |
+| 3 | **Deploy ComfyUI + MiniMax H3** | [`workflows/comfyui-minimax/`](./workflows/comfyui-minimax/README.md) (`bootstrap_remote.sh`, `models.aria2.txt`, `run_background.py`, `run.sh`) | `L4` |
 | 4 | **Remake Video Viral via 3-Keyframe Bridging** | [`workflows/keyframe-bridge/`](./workflows/keyframe-bridge/README.md) (`extract_keyframes.py`, `stitch_segments.sh`) | `A100` / `L4` |
-| 5 | **Training Model Sendiri (Suara RVC / LoRA)** | [Playbook di `docs/gpu-guide.id.md`](./docs/gpu-guide.id.md#workflow-5-melatih-model-sendiri-suara-rvc--fine-tuning-lora) | `L4` |
+| 5 | **Training Model Sendiri (Suara RVC / LoRA)** | [`workflows/lora-finetune/`](./workflows/lora-finetune/README.md) (`prepare_dataset.py`, `train_lora.py`, `run.sh`) + [Playbook](./docs/gpu-guide.id.md#workflow-5-melatih-model-sendiri-suara-rvc--fine-tuning-lora) | `L4` |
 | 6 | **Transkripsi Massal Whisper & Tagging Aset** | [`workflows/batch-whisper/`](./workflows/batch-whisper/README.md) (`transcribe_batch.py`, `run.sh`) | `T4` |
-| 7 | **Endpoint API LLM Pribadi 96GB di G4** | [Playbook di `docs/gpu-guide.id.md`](./docs/gpu-guide.id.md#workflow-7-server-api-llm-pribadi-96gb-di-gpu-g4) | `G4` |
+| 7 | **Endpoint API LLM Pribadi 96GB di G4** | [`workflows/g4-llm-server/`](./workflows/g4-llm-server/README.md) (`serve_remote.sh`, `run.sh`) + [Playbook](./docs/gpu-guide.id.md#workflow-7-server-api-llm-pribadi-96gb-di-gpu-g4) | `G4` |
 | 8 | **Audit Aman Notebook Sekali Klik (`Wan2GP` / `camenduru`)** | [`scripts/audit-notebook.py`](./scripts/audit-notebook.py) + [Playbook](./docs/gpu-guide.id.md#workflow-8-mengaudit-notebook-sekali-klik-dengan-aman) | Audit lokal → GPU apa saja |
 
 ---
@@ -65,10 +65,11 @@ Saat pertama kali dijalankan, `colab usage` membuka browser untuk otorisasi OAut
 ## Ringkasan Skrip Inti
 
 * [`scripts/check-env.sh`](./scripts/check-env.sh) — Mengecek CLI `colab`, tool pendukung (`uv`, `ffmpeg`, `aria2c`), status jam sepi, saldo (`colab usage`), dan sesi aktif.
-* [`scripts/snipe-gpu.sh`](./scripts/snipe-gpu.sh) — Antre GPU otomatis (`COLAB_CLI_ASSIGN_RETRIES=0`), melewati error `412` & GPU tanpa kuota (misal H100 di Pro), mendukung `--relay-t4` dan `--off-peak-only`.
-* [`scripts/safety-fuse.sh`](./scripts/safety-fuse.sh) — Timer independen berbasis `nohup` (`--after` atau `--at HH:MM`) untuk menjalankan `colab stop --all` pada config default maupun file `--config` tambahan.
-* [`scripts/run-isolated.sh`](./scripts/run-isolated.sh) — Mengisolasi tugas paralel lewat `.colab-sessions/<job>.sessions.json`, verifikasi `nvidia-smi`, `--timeout 900`, ekspor `.ipynb`, dan `trap` auto-stop.
-* [`scripts/audit-notebook.py`](./scripts/audit-notebook.py) — Pemindai keamanan dan estimasi biaya GPU untuk file `.ipynb` pihak ketiga sebelum dijalankan di Colab.
+* [`scripts/snipe-gpu.sh`](./scripts/snipe-gpu.sh) — Antre GPU otomatis (`COLAB_CLI_ASSIGN_RETRIES=0`), melewati error `412` & GPU tanpa kuota (misal H100 di Pro), langsung berhenti pada error auth `401`, mendukung `--relay-t4` (`--stop-relay-on-acquire`), `--notify-cmd`, dan `--off-peak-only`.
+* [`scripts/safety-fuse.sh`](./scripts/safety-fuse.sh) — Timer independen berbasis `nohup` (`--after` termasuk durasi majemuk `1h30m` atau `--at HH:MM`, plus `--status`/`--cancel` lewat `--pid-file`) untuk menjalankan `colab stop --all` pada config default, `--config` eksplisit, maupun seluruh `.colab-sessions/*.sessions.json` yang ditemukan saat timer aktif.
+* [`scripts/stop-all.sh`](./scripts/stop-all.sh) — Tombol darurat (*kill-switch*) untuk langsung mematikan seluruh runtime Colab di config default maupun seluruh file terisolasi `.colab-sessions/*.sessions.json` (mendukung `--clean-state` dan `--dry-run`).
+* [`scripts/run-isolated.sh`](./scripts/run-isolated.sh) — Mengisolasi tugas paralel lewat `.colab-sessions/<job>.sessions.json`, verifikasi `nvidia-smi`, `--timeout 900`, mendukung `--upload`/`--download`/`--relay-t4`/`--off-peak-only`, ekspor `.ipynb`, dan `trap` auto-stop.
+* [`scripts/audit-notebook.py`](./scripts/audit-notebook.py) — Pemindai keamanan dan estimasi biaya GPU untuk file `.ipynb` pihak ketiga sebelum dijalankan di Colab (mendeteksi `userdata.get`, webhook eksternal, `curl | bash`, `rm -rf`, metadata GPU, dan `git+https`).
 
 ---
 

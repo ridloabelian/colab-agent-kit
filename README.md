@@ -53,11 +53,11 @@ On first run, `colab usage` opens your browser for OAuth2 consent—select the G
 | --- | --- | --- | --- |
 | 1 | **Video Super-Resolution & Restoration** | [`workflows/upscale-realesrgan/`](./workflows/upscale-realesrgan/README.md) (`upscale_video.py`, `run.sh`) | `L4` |
 | 2 | **Blender 3D OSM City FPV + AI Restyling** | [`workflows/blender-fpv-render/`](./workflows/blender-fpv-render/README.md) (`build_city_scene.py`, `render_headless.py`, `run.sh`) | `L4` (or `--relay-t4`) |
-| 3 | **Self-Hosted ComfyUI + MiniMax H3** | [`workflows/comfyui-minimax/`](./workflows/comfyui-minimax/README.md) (`bootstrap_remote.sh`, `models.aria2.txt`, `run_background.py`) | `L4` |
+| 3 | **Self-Hosted ComfyUI + MiniMax H3** | [`workflows/comfyui-minimax/`](./workflows/comfyui-minimax/README.md) (`bootstrap_remote.sh`, `models.aria2.txt`, `run_background.py`, `run.sh`) | `L4` |
 | 4 | **Viral Video Remake via 3-Keyframe Bridging** | [`workflows/keyframe-bridge/`](./workflows/keyframe-bridge/README.md) (`extract_keyframes.py`, `stitch_segments.sh`) | `A100` / `L4` |
-| 5 | **Custom Model Training (RVC Voice / LLM LoRA)** | [Playbook in `docs/gpu-guide.md`](./docs/gpu-guide.md#workflow-5-training-custom-voice-rvc-or-lora-fine-tuning) | `L4` |
+| 5 | **Custom Model Training (RVC Voice / LLM LoRA)** | [`workflows/lora-finetune/`](./workflows/lora-finetune/README.md) (`prepare_dataset.py`, `train_lora.py`, `run.sh`) + [Playbook](./docs/gpu-guide.md#workflow-5-training-custom-voice-rvc-or-lora-fine-tuning) | `L4` |
 | 6 | **Batch Whisper Transcription & Asset Tagging** | [`workflows/batch-whisper/`](./workflows/batch-whisper/README.md) (`transcribe_batch.py`, `run.sh`) | `T4` |
-| 7 | **Private 96GB LLM API Endpoint on G4** | [Playbook in `docs/gpu-guide.md`](./docs/gpu-guide.md#workflow-7-private-96gb-llm-api-on-g4) | `G4` |
+| 7 | **Private 96GB LLM API Endpoint on G4** | [`workflows/g4-llm-server/`](./workflows/g4-llm-server/README.md) (`serve_remote.sh`, `run.sh`) + [Playbook](./docs/gpu-guide.md#workflow-7-private-96gb-llm-api-on-g4) | `G4` |
 | 8 | **Safe One-Click Notebooks (`Wan2GP` / `camenduru`)** | [`scripts/audit-notebook.py`](./scripts/audit-notebook.py) + [Playbook](./docs/gpu-guide.md#workflow-8-auditing--using-one-click-community-notebooks-safely) | Local audit → Any |
 
 ---
@@ -65,10 +65,11 @@ On first run, `colab usage` opens your browser for OAuth2 consent—select the G
 ## Core Scripts Overview
 
 * [`scripts/check-env.sh`](./scripts/check-env.sh) — Checks `colab`, optional tools (`uv`, `ffmpeg`, `aria2c`), off-peak status, balance (`colab usage`), and open sessions.
-* [`scripts/snipe-gpu.sh`](./scripts/snipe-gpu.sh) — Fail-fast GPU polling (`COLAB_CLI_ASSIGN_RETRIES=0`), auto-skips `412` duplicates and quota-restricted GPUs (e.g., H100 on Pro), optional `--relay-t4` and `--off-peak-only`.
-* [`scripts/safety-fuse.sh`](./scripts/safety-fuse.sh) — Independent `nohup` timer (`--after` or `--at HH:MM`) that calls `colab stop --all` across default and isolated `--config` files.
-* [`scripts/run-isolated.sh`](./scripts/run-isolated.sh) — Isolates parallel jobs via `.colab-sessions/<job>.sessions.json`, checks `nvidia-smi`, defaults `--timeout 900`, exports `.ipynb` logs, and traps cleanup.
-* [`scripts/audit-notebook.py`](./scripts/audit-notebook.py) — Pre-flight `.ipynb` security and GPU-cost scanner (`--strict` exits `2` on high-risk patterns).
+* [`scripts/snipe-gpu.sh`](./scripts/snipe-gpu.sh) — Fail-fast GPU polling (`COLAB_CLI_ASSIGN_RETRIES=0`), auto-skips `412` duplicates and quota-restricted GPUs (e.g., H100 on Pro), fails fast on `401` auth errors, supports `--relay-t4` (with `--stop-relay-on-acquire`), `--notify-cmd`, and `--off-peak-only`.
+* [`scripts/safety-fuse.sh`](./scripts/safety-fuse.sh) — Independent `nohup` timer (`--after` including compound durations like `1h30m` or `--at HH:MM`, plus `--status`/`--cancel` via `--pid-file`) that calls `colab stop --all` across default config, explicit `--config` flags, and `.colab-sessions/*.sessions.json` discovered at trigger time.
+* [`scripts/stop-all.sh`](./scripts/stop-all.sh) — Immediate emergency kill-switch stopping all Colab runtimes across the default config and all isolated `.colab-sessions/*.sessions.json` files (supports `--clean-state` and `--dry-run`).
+* [`scripts/run-isolated.sh`](./scripts/run-isolated.sh) — Isolates parallel jobs via `.colab-sessions/<job>.sessions.json`, checks `nvidia-smi`, defaults `--timeout 900`, supports `--upload`/`--download`/`--relay-t4`/`--off-peak-only`, exports `.ipynb` logs, and traps cleanup.
+* [`scripts/audit-notebook.py`](./scripts/audit-notebook.py) — Pre-flight `.ipynb` security and GPU-cost scanner (detects `userdata.get`, webhook exfiltration, `curl | bash`, `rm -rf`, metadata GPU requests, and `git+https` installs; `--strict` exits `2` on high-risk patterns).
 
 ---
 

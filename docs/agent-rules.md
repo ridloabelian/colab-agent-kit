@@ -65,3 +65,15 @@ Copy these rules into your agent instructions (`CLAUDE.md`, `GEMINI.md`, `.curso
 ### 8. One-Click Notebook Pre-Flight Audit
 * **EN:** "Audit `./candidate.ipynb` locally with `python3 ./scripts/audit-notebook.py ./candidate.ipynb --strict` before running it on Colab, and summarize what GPU, packages, and risks it contains."
 * **ID:** "Audit dulu `./candidate.ipynb` secara lokal dengan `python3 ./scripts/audit-notebook.py ./candidate.ipynb --strict`, lalu rangkumkan GPU yang dipakai, paket yang diinstal, serta potensi risikonya sebelum dijalankan."
+
+### 9. Custom LLM LoRA Fine-Tuning
+* **EN:** "Validate `./corpus.jsonl` locally first with `python3 workflows/lora-finetune/prepare_dataset.py --input ./corpus.jsonl`. If row counts look good, run `./workflows/lora-finetune/run.sh --dataset ./corpus.jsonl --base-model Qwen/Qwen2.5-3B-Instruct --output-dir ./outputs/my_lora --export-log ./logs/lora.ipynb` with the 5-step smoke test enabled."
+* **ID:** "Validasi `./corpus.jsonl` secara lokal dulu memakai `python3 workflows/lora-finetune/prepare_dataset.py --input ./corpus.jsonl`. Jika datanya valid, jalankan `./workflows/lora-finetune/run.sh --dataset ./corpus.jsonl --base-model Qwen/Qwen2.5-3B-Instruct --output-dir ./outputs/my_lora --export-log ./logs/lora.ipynb` dengan smoke test 5 langkah tetap aktif."
+
+### 10. Private 96GB G4 vLLM API Endpoint
+* **EN:** "Snipe a G4 runtime off-peak, arm a 2-hour safety fuse, launch vLLM loopback-only, and tunnel localhost:8000 via `./workflows/g4-llm-server/run.sh --model Qwen/Qwen2.5-Coder-32B-Instruct-AWQ --off-peak-only --fuse 2h --tunnel --export-log ./logs/g4-llm.ipynb`."
+* **ID:** "Cari GPU G4 di jam sepi, pasang sekring 2 jam, jalankan vLLM khusus loopback, lalu buka tunnel ke localhost:8000 lewat `./workflows/g4-llm-server/run.sh --model Qwen/Qwen2.5-Coder-32B-Instruct-AWQ --off-peak-only --fuse 2h --tunnel --export-log ./logs/g4-llm.ipynb`."
+
+### 11. Emergency Stop Across All Sessions
+* **EN:** "Run `./scripts/stop-all.sh --clean-state` to terminate every active Colab VM across both the default config and `.colab-sessions/*.sessions.json`, and verify `colab sessions` is empty."
+* **ID:** "Jalankan `./scripts/stop-all.sh --clean-state` untuk menghentikan seluruh VM Colab yang masih menyala baik di config bawaan maupun `.colab-sessions/*.sessions.json`, lalu pastikan `colab sessions` kosong."

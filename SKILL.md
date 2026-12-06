@@ -61,13 +61,16 @@ When piping multi-line shell commands into `colab exec`, start with `%%bash` so 
 | --- | --- | --- |
 | Check CLI, auth, and CU balance | `./scripts/check-env.sh` | None |
 | Snipe scarce GPU (`503`/`412` handling) | `./scripts/snipe-gpu.sh` | `L4,A100,G4` |
-| Arm crash-proof auto-stop timer | `./scripts/safety-fuse.sh --after 2h --detach` | Local |
+| Arm/check/cancel crash-proof auto-stop timer | `./scripts/safety-fuse.sh --after 2h --detach` | Local |
+| Emergency stop across all isolated sessions | `./scripts/stop-all.sh --clean-state` | None |
 | Run isolated ad-hoc script safely | `./scripts/run-isolated.sh --job ...` | Any |
 | Upscale non-Flow video (1080p/4K/60fps) | `./workflows/upscale-realesrgan/run.sh` | `L4` |
 | 3D OSM city + FPV Blender render | `./workflows/blender-fpv-render/` | `L4` (or `--relay-t4`) |
-| Self-host ComfyUI + MiniMax H3 | `./workflows/comfyui-minimax/` | `L4` |
+| Self-host ComfyUI + MiniMax H3 | `./workflows/comfyui-minimax/run.sh` | `L4` |
 | Remake viral clip via 3 keyframes | `./workflows/keyframe-bridge/` | `A100` / `L4` |
+| QLoRA LLM fine-tuning (3B–7B) | `./workflows/lora-finetune/run.sh` | `L4` / `A100` |
 | Batch transcribe audio/video to SRT | `./workflows/batch-whisper/run.sh` | `T4` |
+| Private 96GB vLLM API endpoint via SSH tunnel | `./workflows/g4-llm-server/run.sh` | `G4` |
 | Inspect 3rd-party one-click `.ipynb` | `python3 ./scripts/audit-notebook.py file.ipynb --strict` | Local |
 
 ---
