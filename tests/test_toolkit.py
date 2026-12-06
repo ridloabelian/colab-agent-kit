@@ -1268,6 +1268,7 @@ print("ok")
             "CHANGELOG.md",
             "LICENSE",
             ".gitignore",
+            ".github/workflows/ci.yml",
             "docs/gpu-guide.md",
             "docs/gpu-guide.id.md",
             "docs/agent-rules.md",
