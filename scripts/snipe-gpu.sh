@@ -11,7 +11,9 @@ INTERVAL="30"
 MAX_ROUNDS="0"
 OFF_PEAK_ONLY=0
 RELAY_T4=0
+STOP_RELAY_ON_ACQUIRE=0
 HIGH_MEM=0
+NOTIFY_CMD=""
 
 usage() {
   cat <<'EOF'
@@ -27,6 +29,9 @@ Options:
       --config PATH        Isolated sessions.json path (passed before subcommand)
       --off-peak-only      Wait until off-peak UTC+8 window (06-11 / 14-20)
       --relay-t4           Grab a fallback T4 (<session>-t4) first and skip T4 in polling
+      --stop-relay-on-acquire
+                           Automatically stop <session>-t4 once a primary GPU is acquired
+      --notify-cmd CMD     Shell command to run upon acquisition (ACQUIRED_GPU & SESSION exported)
       --high-mem           Pass --high-mem for accelerators that support it (not L4)
   -h, --help               Show this help
 EOF
@@ -62,6 +67,14 @@ while [[ $# -gt 0 ]]; do
       RELAY_T4=1
       shift
       ;;
+    --stop-relay-on-acquire)
+      STOP_RELAY_ON_ACQUIRE=1
+      shift
+      ;;
+    --notify-cmd)
+      NOTIFY_CMD="${2:-}"
+      shift 2
+      ;;
     --high-mem)
       HIGH_MEM=1
       shift
@@ -91,6 +104,7 @@ for g in "${RAW_GPUS[@]}"; do
   CANDIDATES+=("${g_trimmed^^}")
 done
 
+T4_ACQUIRED=0
 if [[ "$RELAY_T4" -eq 1 ]]; then
   t4_session="${SESSION}-t4"
   log_info "Relay mode: attempting immediate fallback T4 on session '${t4_session}'..."
@@ -99,6 +113,7 @@ if [[ "$RELAY_T4" -eq 1 ]]; then
   t4_rc=$?
   set -e
   if [[ "$t4_rc" -eq 0 ]]; then
+    T4_ACQUIRED=1
     log_info "Fallback T4 acquired on '${t4_session}'. You can start light work while polling faster GPUs."
   elif grep -qiE '412|already' <<<"$t4_out"; then
     log_warn "A T4 runtime is already active on this account (HTTP 412); continuing primary GPU snipe."
@@ -122,12 +137,10 @@ while true; do
     continue
   fi
 
-  active_left=0
   for gpu in "${CANDIDATES[@]}"; do
     if [[ -n "${SKIP_GPU[$gpu]:-}" ]]; then
       continue
     fi
-    active_left=1
 
     args=(new -s "$SESSION" --gpu "$gpu")
     if [[ "$HIGH_MEM" -eq 1 && "$gpu" != "L4" ]]; then
@@ -142,6 +155,13 @@ while true; do
 
     if [[ "$rc" -eq 0 ]]; then
       log_info "Acquired ${gpu} on session '${SESSION}'!"
+      if [[ "$STOP_RELAY_ON_ACQUIRE" -eq 1 && "$T4_ACQUIRED" -eq 1 ]]; then
+        log_info "Stopping fallback T4 relay session '${SESSION}-t4'..."
+        colab_cmd stop -s "${SESSION}-t4" >&2 || log_warn "Failed to stop relay session '${SESSION}-t4' cleanly."
+      fi
+      if [[ -n "$NOTIFY_CMD" ]]; then
+        ACQUIRED_GPU="$gpu" SESSION="$SESSION" bash -lc "$NOTIFY_CMD" >&2 || log_warn "Notify command exited with non-zero status."
+      fi
       printf 'ACQUIRED_GPU=%s\nSESSION=%s\n' "$gpu" "$SESSION"
       exit 0
     fi
@@ -152,6 +172,9 @@ while true; do
     elif grep -qiE 'quota|eligib|entitle|not authorized|permission|insufficient.*plan' <<<"$out"; then
       log_err "No quota/eligibility for ${gpu} (${out}). Removing ${gpu} permanently."
       SKIP_GPU["$gpu"]="quota"
+    elif grep -qE '(^|[^0-9])401([^0-9]|$)' <<<"$out" || grep -qiE 'unauthori[sz]ed|unauthenticated|invalid_grant|login required|token expired|auth(entication)? (failed|error|required)' <<<"$out"; then
+      log_err "Authentication error for Colab CLI (${out}). Re-authenticate with 'colab usage' or 'colab --auth adc usage'."
+      exit 3
     else
       log_warn "${gpu} unavailable (exit ${rc}): ${out}"
     fi

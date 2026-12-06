@@ -17,12 +17,18 @@ HIGH_RISK_PATTERNS: list[tuple[str, str]] = [
     (r"\b(eval|exec)\s*\(.*(base64|b64decode|zlib|marshal|urllib|requests)", "Dynamic code execution of decoded or remote payload"),
     (r"(base64\s+-d|base64\.b64decode)", "Base64 decoding inside notebook"),
     (r"(HF_TOKEN|GOOGLE_API_KEY|OPENAI_API_KEY|os\.environ)", "Environment variable / API token access"),
+    (r"\buserdata\.get\s*\(|\bfrom\s+google\.colab\s+import\s+[^#\n]*userdata\b", "Colab Secrets (userdata) access"),
+    (
+        r"(discord(?:app)?\.com/api/webhooks|api\.telegram\.org/bot|hooks\.slack\.com|curl[^|\n]*\s(-d|--data(?:-raw|-binary|-urlencode)?|-F|--form|-T|--upload-file)\b)",
+        "External webhook or HTTP POST data upload",
+    ),
 ]
 
 MEDIUM_RISK_PATTERNS: list[tuple[str, str]] = [
     (r"drive\.mount\s*\(", "Google Drive mount (verify notebook does not read/exfiltrate personal Drive files)"),
     (r"\b(H100|G4|A100|96GB|80GB|321B|70B|high-ram|high-mem)\b", "High-VRAM or expensive GPU / giant model reference"),
     (r"(huggingface\.co|civitai\.com|aria2c|gdown)", "Large external model download"),
+    (r"pip3?\s+install\s+[^\n]*git\+https?://", "Unpinned Git URL pip install"),
     (r"(?i)\b(nsfw|deepfake|nude|undress)\b", "Potential policy/ToS sensitive keyword"),
 ]
 
@@ -42,13 +48,24 @@ def _join_source(src: Any) -> str:
 def audit_notebook_data(nb: dict[str, Any], source_name: str = "<notebook>") -> dict[str, Any]:
     meta = nb.get("metadata", {}) or {}
     colab_meta = meta.get("colab", {}) or {}
-    accelerator = meta.get("accelerator") or colab_meta.get("gpuType") or "unspecified"
-    gpu_class = colab_meta.get("gpuClass") or "unspecified"
-    machine_shape = colab_meta.get("machine_shape") or colab_meta.get("machineShape") or "standard"
+    gpu_type = str(colab_meta.get("gpuType") or "")
+    accelerator = str(meta.get("accelerator") or gpu_type or "unspecified")
+    gpu_class = str(colab_meta.get("gpuClass") or "unspecified")
+    machine_shape = str(colab_meta.get("machine_shape") or colab_meta.get("machineShape") or "standard")
 
     high_findings: list[dict[str, Any]] = []
     medium_findings: list[dict[str, Any]] = []
     installs: list[dict[str, Any]] = []
+
+    meta_probe = " ".join(val for val in (accelerator, gpu_type, gpu_class, machine_shape) if val)
+    if re.search(r"\b(H100|G4|A100)\b|high[-_]?ram|high[-_]?mem|\bhm\b", meta_probe, re.IGNORECASE):
+        medium_findings.append(
+            {
+                "cell": -1,
+                "category": "Notebook metadata requests expensive or restricted GPU/shape",
+                "snippet": f"accelerator={accelerator}, gpu_class={gpu_class}, machine_shape={machine_shape}",
+            }
+        )
 
     cells = nb.get("cells", []) or []
     for idx, cell in enumerate(cells):
@@ -83,12 +100,15 @@ def audit_notebook_data(nb: dict[str, Any], source_name: str = "<notebook>") -> 
                         )
 
     drive_used = any("Google Drive mount" in f["category"] for f in medium_findings)
-    env_used = any("API token" in f["category"] for f in high_findings)
-    if drive_used and env_used:
+    secret_or_exfil = any(
+        any(kw in f["category"] for kw in ("API token", "userdata", "webhook", "External tunnel"))
+        for f in high_findings
+    )
+    if drive_used and secret_or_exfil:
         high_findings.append(
             {
                 "cell": -1,
-                "category": "Combined Drive mount + environment secret access detected",
+                "category": "Combined Drive mount + secret/exfiltration access detected",
                 "snippet": "Review cell network calls carefully before granting Drive access",
             }
         )
