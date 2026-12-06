@@ -16,26 +16,7 @@ from typing import Any
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
 
-def fetch_osm_buildings(bbox: tuple[float, float, float, float], timeout: int = 60) -> dict[str, Any]:
-    lat_min, lon_min, lat_max, lon_max = bbox
-    query = (
-        f"[out:json][timeout:{timeout}];\n"
-        f"(\n"
-        f'  way["building"]({lat_min},{lon_min},{lat_max},{lon_max});\n'
-        f");\n"
-        f"out body;\n"
-        f">;\n"
-        f"out skel qt;\n"
-    )
-    data = urllib.parse.urlencode({"data": query}).encode("utf-8")
-    req = urllib.request.Request(
-        OVERPASS_URL,
-        data=data,
-        headers={"User-Agent": "colab-agent-kit/1.0 (+https://github.com/ridloabelian/colab-agent-kit)"},
-    )
-    with urllib.request.urlopen(req, timeout=timeout + 10) as resp:
-        raw = json.loads(resp.read().decode("utf-8"))
-
+def parse_overpass_elements(raw: dict[str, Any], bbox: tuple[float, float, float, float]) -> dict[str, Any]:
     nodes: dict[int, tuple[float, float]] = {}
     buildings: list[dict[str, Any]] = []
     explicit_h = 0
@@ -80,6 +61,29 @@ def fetch_osm_buildings(bbox: tuple[float, float, float, float], timeout: int = 
         },
         "buildings": buildings,
     }
+
+
+def fetch_osm_buildings(bbox: tuple[float, float, float, float], timeout: int = 60) -> dict[str, Any]:
+    lat_min, lon_min, lat_max, lon_max = bbox
+    query = (
+        f"[out:json][timeout:{timeout}];\n"
+        f"(\n"
+        f'  way["building"]({lat_min},{lon_min},{lat_max},{lon_max});\n'
+        f");\n"
+        f"out body;\n"
+        f">;\n"
+        f"out skel qt;\n"
+    )
+    data = urllib.parse.urlencode({"data": query}).encode("utf-8")
+    req = urllib.request.Request(
+        OVERPASS_URL,
+        data=data,
+        headers={"User-Agent": "colab-agent-kit/1.0 (+https://github.com/ridloabelian/colab-agent-kit)"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout + 10) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+
+    return parse_overpass_elements(raw, bbox)
 
 
 def estimate_height_m(tags: dict[str, str], way_id: int) -> tuple[float, str]:
@@ -248,7 +252,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         raw = argv
     parser = argparse.ArgumentParser(description="Fetch OSM buildings and construct a Blender FPV city scene.")
     parser.add_argument("--bbox", help="lat_min,lon_min,lat_max,lon_max (e.g. 22.278,114.155,22.295,114.185)")
-    parser.add_argument("--osm-json", default="osm_buildings.json", help="Path to write or read OSM JSON cache.")
+    parser.add_argument("--osm-json", "--out", dest="osm_json", default="osm_buildings.json", help="Path to write or read OSM JSON cache.")
     parser.add_argument("--fetch-only", action="store_true", help="Fetch OSM data & print coverage stats without invoking Blender.")
     parser.add_argument("--blend-out", default="city_scene.blend", help="Output .blend path when running inside Blender.")
     parser.add_argument("--frames", type=int, default=144, help="Frame count per FPV shot (default: 144).")

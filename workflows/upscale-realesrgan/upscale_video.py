@@ -15,6 +15,7 @@ from typing import Any
 MODEL_URLS = {
     "normal": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth",
     "wdn": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-wdn-x4v3.pth",
+    "gfpgan": "https://github.com/TencentARC/GFPGAN/releases/download/v1.3.0/GFPGANv1.4.pth",
 }
 
 
@@ -89,6 +90,35 @@ def load_model(weights_dir: Path, denoise: float, device: str, fp16: bool):
     return net
 
 
+def load_face_enhancer(weights_dir: Path, device: str):
+    """Initialize GFPGAN face restorer when --face-enhance is enabled."""
+    from gfpgan import GFPGANer
+
+    gfpgan_path = download_file(MODEL_URLS["gfpgan"], weights_dir / "GFPGANv1.4.pth")
+    return GFPGANer(
+        model_path=str(gfpgan_path),
+        upscale=1,
+        arch="clean",
+        channel_multiplier=2,
+        bg_upsampler=None,
+        device=device,
+    )
+
+
+def pick_frame_rate(r_frame_rate: str, avg_frame_rate: str = "") -> str:
+    for candidate in (r_frame_rate, avg_frame_rate):
+        val = (candidate or "").strip()
+        if not val or val in ("0/0", "0"):
+            continue
+        if "/" in val:
+            num_s, den_s = val.split("/", 1)
+            if den_s != "0" and num_s != "0":
+                return val
+        else:
+            return val
+    return "24"
+
+
 def probe_video(input_path: Path) -> tuple[int, int, str]:
     cmd = [
         "ffprobe",
@@ -97,14 +127,15 @@ def probe_video(input_path: Path) -> tuple[int, int, str]:
         "-select_streams",
         "v:0",
         "-show_entries",
-        "stream=width,height,r_frame_rate",
+        "stream=width,height,r_frame_rate,avg_frame_rate",
         "-of",
         "json",
         str(input_path),
     ]
     out = subprocess.check_output(cmd, text=True)
     info = json.loads(out)["streams"][0]
-    return int(info["width"]), int(info["height"]), str(info["r_frame_rate"])
+    fps = pick_frame_rate(str(info.get("r_frame_rate", "")), str(info.get("avg_frame_rate", "")))
+    return int(info["width"]), int(info["height"]), fps
 
 
 def has_nvenc() -> bool:
@@ -117,7 +148,6 @@ def has_nvenc() -> bool:
 
 def infer_tiled(net, tensor, scale: int, tile: int, tile_pad: int = 16):
     import math
-    import torch
 
     if tile <= 0:
         return net(tensor)
@@ -155,18 +185,25 @@ def infer_tiled(net, tensor, scale: int, tile: int, tile_pad: int = 16):
     return out
 
 
+def validate_args(args: argparse.Namespace) -> str | None:
+    if not (0.0 <= args.denoise <= 1.0):
+        return f"--denoise must be between 0.0 and 1.0 (got {args.denoise})"
+    if args.batch_size < 1:
+        return f"--batch-size must be >= 1 (got {args.batch_size})"
+    if args.tile < 0:
+        return f"--tile must be >= 0 (got {args.tile})"
+    if args.test_seconds < 0:
+        return f"--test-seconds must be >= 0 (got {args.test_seconds})"
+    if args.target_height < 0:
+        return f"--target-height must be >= 0 (got {args.target_height})"
+    return None
+
+
 def upscale_video(args: argparse.Namespace) -> int:
-    import numpy as np
-    import torch
-    import torch.nn.functional as F
-
-    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
-        print("Error: ffmpeg and ffprobe must be installed.", file=sys.stderr)
-        return 1
-
-    input_path = Path(args.input)
-    output_path = Path(args.output)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    err = validate_args(args)
+    if err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 2
 
     if args.face_enhance:
         try:
@@ -179,11 +216,25 @@ def upscale_video(args: argparse.Namespace) -> int:
             )
             return 2
 
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        print("Error: ffmpeg and ffprobe must be installed.", file=sys.stderr)
+        return 1
+
+    import numpy as np
+    import torch
+    import torch.nn.functional as F
+
+    input_path = Path(args.input)
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
     device = "cuda" if torch.cuda.is_available() else "cpu"
     fp16 = device == "cuda" and not args.fp32
     print(f"[upscale] Device={device}, fp16={fp16}, denoise={args.denoise}, batch_size={args.batch_size}", file=sys.stderr)
 
-    net = load_model(Path(args.weights_dir), args.denoise, device=device, fp16=fp16)
+    weights_dir = Path(args.weights_dir)
+    net = load_model(weights_dir, args.denoise, device=device, fp16=fp16)
+    face_enhancer = load_face_enhancer(weights_dir, device=device) if args.face_enhance else None
 
     in_w, in_h, r_fps = probe_video(input_path)
     raw_out_w, raw_out_h = in_w * 4, in_h * 4
@@ -264,14 +315,28 @@ def upscale_video(args: argparse.Namespace) -> int:
                 sr = (sr.clamp(0.0, 1.0) * 255.0).round().to(torch.uint8)
                 out_np = sr.permute(0, 2, 3, 1).cpu().numpy()
                 for i in range(out_np.shape[0]):
-                    enc.stdin.write(out_np[i].tobytes())
+                    frame_rgb = out_np[i]
+                    if face_enhancer is not None:
+                        frame_bgr = frame_rgb[:, :, ::-1].copy()
+                        _, _, restored_bgr = face_enhancer.enhance(
+                            frame_bgr, has_aligned=False, only_center_face=False, paste_back=True
+                        )
+                        if restored_bgr is not None:
+                            frame_rgb = restored_bgr[:, :, ::-1]
+                    enc.stdin.write(frame_rgb.tobytes())
                     processed += 1
 
                 if processed % 60 == 0:
                     print(f"[upscale] Processed {processed} frames...", file=sys.stderr)
     finally:
-        dec.stdout.close()
-        enc.stdin.close()
+        try:
+            dec.stdout.close()
+        except OSError:
+            pass
+        try:
+            enc.stdin.close()
+        except OSError:
+            pass
         dec_rc = dec.wait()
         enc_rc = enc.wait()
 
@@ -293,7 +358,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--tile", type=int, default=0, help="Optional tile size (e.g. 512) to reduce VRAM usage.")
     parser.add_argument("--test-seconds", type=float, default=0.0, help="Process only first N seconds as a smoke test.")
     parser.add_argument("--fps", type=int, default=0, help="Optional output FPS interpolation via ffmpeg minterpolate (e.g. 60).")
-    parser.add_argument("--face-enhance", action="store_true", help="Require GFPGAN face restoration hook.")
+    parser.add_argument("--face-enhance", action="store_true", help="Enable GFPGAN face restoration on upscaled frames.")
     parser.add_argument("--fp32", action="store_true", help="Disable FP16 inference on CUDA.")
     parser.add_argument("--weights-dir", default="/content/weights", help="Cache directory for .pth model weights.")
     return parser.parse_args(argv)

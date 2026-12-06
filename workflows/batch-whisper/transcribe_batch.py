@@ -51,6 +51,9 @@ def run_batch(args: argparse.Namespace) -> int:
             skipped += 1
             continue
 
+        if args.limit > 0 and done_count >= args.limit:
+            break
+
         print(f"[whisper] Transcribing {rel}...")
         kwargs = {"beam_size": args.beam_size, "vad_filter": True}
         if args.language:
@@ -97,6 +100,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--device", default="cuda", help="Inference device (default: cuda).")
     parser.add_argument("--compute-type", default="float16", help="CTranslate2 compute type (default: float16).")
     parser.add_argument("--beam-size", type=int, default=5, help="Beam size (default: 5).")
+    parser.add_argument("--limit", type=int, default=0, help="Transcribe at most N pending files (0 = all).")
     parser.add_argument("--overwrite", action="store_true", help="Re-transcribe even if .srt already exists.")
     return parser.parse_args(argv)
 

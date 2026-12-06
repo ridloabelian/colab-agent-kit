@@ -13,7 +13,7 @@ Self-host **ComfyUI** + **MiniMax H3** (quantized `int8_convrot` + 8-step Turbo 
 3. **Keep the VM warm across consecutive clips:**
    Once ComfyUI and the 42 GB weights are loaded on an L4, run multiple generations back-to-back with zero redeployment cost (~1.6 CU per 12s clip, ~2.24 CU for full setup + 15s clip). Remember: Colab reclaims completely idle VMs after ~30–90 minutes and caps sessions at ~12 hours.
 4. **Never hold a 50-minute foreground connection:**
-   Submit workflows via `run_background.py --submit` and poll status every ~60 seconds via `--status` so local disconnects never lose or duplicate work.
+   Submit workflows via `run_background.py submit` and poll status every ~60 seconds via `status` (or `wait`, `cancel`, or the automated `./workflows/comfyui-minimax/run.sh` launcher) so local disconnects never lose or duplicate work.
 5. **First frame + shot density + audio cues:**
    Use a sharp frontal poster/keyframe as the start image, script dense shot cuts (e.g. 8–10 camera/subject transitions across 15s), and include explicit audio cues (e.g. `"132 BPM electronic drums, laser sweep, abrupt stop"`).
 
@@ -25,6 +25,18 @@ Self-host **ComfyUI** + **MiniMax H3** (quantized `int8_convrot` + 8-step Turbo 
 
 ## Quick Start
 
+### Option A: Automated Launcher (`run.sh`)
+```bash
+./workflows/comfyui-minimax/run.sh \
+  --workflow my_workflow_api.json \
+  --input-image ./keyframe_01.png \
+  --output-dir ./outputs/comfyui \
+  --gpu L4,A100 \
+  --export-log ./logs/minimax.ipynb
+```
+Pass `--keep` if you plan to run additional workflows against the warm VM (then re-run with `--reuse-session --skip-bootstrap`).
+
+### Option B: Manual Step-by-Step Control
 ```bash
 # 1. Acquire L4 in an isolated session
 ./scripts/snipe-gpu.sh --config .colab-sessions/minimax.sessions.json -s minimax -g L4

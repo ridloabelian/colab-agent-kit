@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import subprocess
 import sys
@@ -70,8 +69,12 @@ if not configured:
     scene.cycles.device = 'CPU'
     print("[cycles] Warning: No CUDA/OPTIX device found; falling back to CPU.")
 
-if cam_name in bpy.data.objects:
-    scene.camera = bpy.data.objects[cam_name]
+if cam_name not in bpy.data.objects:
+    available = [o.name for o in bpy.data.objects if o.type == 'CAMERA']
+    print(f"[cycles] Error: camera '{cam_name}' not found. Available cameras: {available}", file=sys.stderr)
+    sys.exit(1)
+
+scene.camera = bpy.data.objects[cam_name]
 
 if mode == 'verify':
     scene.render.image_settings.file_format = 'PNG'
@@ -91,16 +94,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--camera", default="FPV_StreetNeon", help="Camera name inside .blend.")
     parser.add_argument("--out-dir", default="/content/renders", help="Output directory for frames and MP4.")
     parser.add_argument("--samples", type=int, default=32, help="Cycles samples per frame (default: 32).")
+    parser.add_argument("--fps", type=int, default=24, help="Output MP4 framerate (default: 24).")
+    parser.add_argument("--blender-dir", default="/content/blender-bin", help="Install directory for headless Blender.")
     parser.add_argument("--verify-only", action="store_true", help="Render only frame 1 as PNG verification.")
     parser.add_argument("--blender-url", default=DEFAULT_BLENDER_URL, help="Blender Linux tarball URL if missing.")
     args = parser.parse_args(argv)
 
-    blender_bin = ensure_blender(Path("/content/blender-bin"), url=args.blender_url)
+    blender_bin = ensure_blender(Path(args.blender_dir), url=args.blender_url)
     out_dir = Path(args.out_dir) / args.camera
     frames_dir = out_dir / "frames"
     frames_dir.mkdir(parents=True, exist_ok=True)
 
-    helper_py = Path("/content/_cycles_render_helper.py")
+    helper_py = out_dir / "_cycles_render_helper.py"
     helper_py.write_text(BLENDER_GPU_CONFIGURE_SNIPPET, encoding="utf-8")
 
     mode = "verify" if args.verify_only else "anim"
@@ -127,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ffmpeg",
                 "-y",
                 "-framerate",
-                "24",
+                str(args.fps),
                 "-pattern_type",
                 "glob",
                 "-i",

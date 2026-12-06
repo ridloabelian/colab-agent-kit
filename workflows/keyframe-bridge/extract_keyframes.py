@@ -27,6 +27,8 @@ def probe_duration_sec(video_path: Path) -> float:
 
 
 def compute_timestamps(duration: float, count: int) -> list[float]:
+    if count < 1:
+        raise ValueError(f"count must be >= 1 (got {count})")
     if count == 1:
         return [round(duration * 0.5, 3)]
     # Avoid black first/last frame by sampling within [8%, 92%] of total duration
@@ -36,7 +38,29 @@ def compute_timestamps(duration: float, count: int) -> list[float]:
     return [round(start + i * step, 3) for i in range(count)]
 
 
+def parse_timestamps_csv(raw: str) -> list[float]:
+    values = [float(t.strip()) for t in raw.split(",") if t.strip()]
+    if not values:
+        raise ValueError("--timestamps cannot be empty")
+    for ts in values:
+        if ts < 0.0:
+            raise ValueError(f"Timestamps must be >= 0 (got {ts})")
+    return values
+
+
 def extract_frames(args: argparse.Namespace) -> int:
+    if args.count < 1:
+        print(f"Error: --count must be >= 1 (got {args.count}).", file=sys.stderr)
+        return 2
+
+    timestamps: list[float] = []
+    if args.timestamps:
+        try:
+            timestamps = parse_timestamps_csv(args.timestamps)
+        except ValueError as exc:
+            print(f"Error: invalid --timestamps ({exc}).", file=sys.stderr)
+            return 2
+
     if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
         print("Error: ffmpeg and ffprobe must be installed.", file=sys.stderr)
         return 1
@@ -49,9 +73,7 @@ def extract_frames(args: argparse.Namespace) -> int:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    if args.timestamps:
-        timestamps = [float(t.strip()) for t in args.timestamps.split(",") if t.strip()]
-    else:
+    if not timestamps:
         duration = probe_duration_sec(input_path)
         timestamps = compute_timestamps(duration, args.count)
 
@@ -80,21 +102,16 @@ def extract_frames(args: argparse.Namespace) -> int:
 
     if args.contact_sheet and len(extracted) > 1:
         sheet_path = out_dir / "contact_sheet.png"
-        subprocess.check_call(
-            [
-                "ffmpeg",
-                "-y",
-                "-v",
-                "error",
-                "-pattern_type",
-                "glob",
-                "-i",
-                str(out_dir / "keyframe_*.png"),
-                "-filter_complex",
-                f"scale=640:-1,tile={len(extracted)}x1",
-                str(sheet_path),
-            ]
-        )
+        ffmpeg_cmd = ["ffmpeg", "-y", "-v", "error"]
+        filter_parts: list[str] = []
+        concat_inputs: list[str] = []
+        for idx, img_path in enumerate(extracted):
+            ffmpeg_cmd += ["-i", str(img_path)]
+            filter_parts.append(f"[{idx}:v]scale=640:-1[v{idx}]")
+            concat_inputs.append(f"[v{idx}]")
+        filter_complex = ";".join(filter_parts) + ";" + "".join(concat_inputs) + f"hstack=inputs={len(extracted)}[out]"
+        ffmpeg_cmd += ["-filter_complex", filter_complex, "-map", "[out]", str(sheet_path)]
+        subprocess.check_call(ffmpeg_cmd)
         print(f"[keyframes] Built contact sheet -> {sheet_path}")
 
     return 0

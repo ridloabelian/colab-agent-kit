@@ -15,9 +15,14 @@ TILE="0"
 FPS="0"
 TEST_SECONDS="2"
 SKIP_SMOKE=0
+FACE_ENHANCE=0
+FP32=0
 GPU="L4"
 JOB="upscale-$(date +%s)"
 TIMEOUT="900"
+SNIPE_ROUNDS="10"
+SNIPE_INTERVAL="30"
+CUSTOM_CONFIG=""
 EXPORT_LOG=""
 KEEP=0
 
@@ -35,10 +40,15 @@ Options:
       --batch-size N         Inference batch size (default: 1)
       --tile PX              Tile size to lower VRAM usage (default: 0)
       --fps N                Optional output FPS interpolation (default: 0 = keep source)
+      --face-enhance         Enable GFPGAN face restoration (installs gfpgan if needed)
+      --fp32                 Disable FP16 inference on CUDA
       --test-seconds SEC     Smoke-test duration before full run (default: 2)
       --skip-smoke           Skip 2s smoke test and run full video immediately
       --gpu LIST             GPU priority list (default: L4)
       --job NAME             Colab session name (default: upscale-<timestamp>)
+      --config PATH          Override isolated sessions.json path
+      --snipe-rounds N       Max GPU snipe rounds (default: 10)
+      --snipe-interval SEC   Seconds between snipe rounds (default: 30)
       --timeout SEC          colab exec idle timeout (default: 900)
       --export-log FILE      Export session .ipynb log on exit
       --keep                 Keep Colab VM alive after run
@@ -55,10 +65,15 @@ while [[ $# -gt 0 ]]; do
     --batch-size) BATCH_SIZE="${2:-}"; shift 2 ;;
     --tile) TILE="${2:-}"; shift 2 ;;
     --fps) FPS="${2:-}"; shift 2 ;;
+    --face-enhance) FACE_ENHANCE=1; shift ;;
+    --fp32) FP32=1; shift ;;
     --test-seconds) TEST_SECONDS="${2:-}"; shift 2 ;;
     --skip-smoke) SKIP_SMOKE=1; shift ;;
     --gpu) GPU="${2:-}"; shift 2 ;;
     --job) JOB="${2:-}"; shift 2 ;;
+    --config) CUSTOM_CONFIG="${2:-}"; shift 2 ;;
+    --snipe-rounds) SNIPE_ROUNDS="${2:-}"; shift 2 ;;
+    --snipe-interval) SNIPE_INTERVAL="${2:-}"; shift 2 ;;
     --timeout) TIMEOUT="${2:-}"; shift 2 ;;
     --export-log) EXPORT_LOG="${2:-}"; shift 2 ;;
     --keep) KEEP=1; shift ;;
@@ -78,8 +93,15 @@ if [[ ! -f "$INPUT" ]]; then
 fi
 
 require_colab
-mkdir -p "$(dirname "$OUTPUT")" "${REPO_ROOT}/.colab-sessions"
-COLAB_CONFIG="${REPO_ROOT}/.colab-sessions/${JOB}.sessions.json"
+mkdir -p "$(dirname "$OUTPUT")"
+if [[ -n "$CUSTOM_CONFIG" ]]; then
+  COLAB_CONFIG="$CUSTOM_CONFIG"
+else
+  SESSIONS_DIR="${COLAB_SESSIONS_DIR:-${REPO_ROOT}/.colab-sessions}"
+  mkdir -p "$SESSIONS_DIR"
+  COLAB_CONFIG="${SESSIONS_DIR}/${JOB}.sessions.json"
+fi
+mkdir -p "$(dirname "$COLAB_CONFIG")"
 SESSION_CREATED=0
 
 cleanup() {
@@ -99,17 +121,55 @@ cleanup() {
 }
 trap cleanup EXIT
 
-"$REPO_ROOT/scripts/snipe-gpu.sh" --config "$COLAB_CONFIG" --session "$JOB" --gpus "$GPU" --max-rounds 10
+"$REPO_ROOT/scripts/snipe-gpu.sh" \
+  --config "$COLAB_CONFIG" \
+  --session "$JOB" \
+  --gpus "$GPU" \
+  --max-rounds "$SNIPE_ROUNDS" \
+  --interval "$SNIPE_INTERVAL"
 SESSION_CREATED=1
 
 printf '!nvidia-smi\n' | colab_cmd exec -s "$JOB" --timeout 60
 
-REMOTE_IN="/content/input_video$(basename "$INPUT" | sed -E 's/^[^.]*(\.[^.]+)$/\1/')"
+base_in="$(basename "$INPUT")"
+base_no_lead="${base_in#.}"
+if [[ "$base_no_lead" == *.* ]]; then
+  ext="${base_no_lead##*.}"
+  REMOTE_IN="/content/input_video.${ext}"
+else
+  REMOTE_IN="/content/input_video.mp4"
+fi
 REMOTE_OUT="/content/output_upscaled.mp4"
 
-log_info "Uploading video and upscale_video.py..."
+log_info "Uploading video (${REMOTE_IN}) and upscale_video.py..."
 colab_cmd upload -s "$JOB" "$INPUT" "$REMOTE_IN"
 colab_cmd upload -s "$JOB" "$WORKFLOW_DIR/upscale_video.py" "/content/upscale_video.py"
+
+EXTRA_FLAGS=""
+if [[ "$FACE_ENHANCE" -eq 1 ]]; then
+  EXTRA_FLAGS+=" --face-enhance"
+fi
+if [[ "$FP32" -eq 1 ]]; then
+  EXTRA_FLAGS+=" --fp32"
+fi
+
+printf -v q_in '%q' "$REMOTE_IN"
+printf -v q_out '%q' "$REMOTE_OUT"
+printf -v q_height '%q' "$TARGET_HEIGHT"
+printf -v q_denoise '%q' "$DENOISE"
+printf -v q_batch '%q' "$BATCH_SIZE"
+printf -v q_tile '%q' "$TILE"
+printf -v q_fps '%q' "$FPS"
+printf -v q_test_sec '%q' "$TEST_SECONDS"
+
+if [[ "$FACE_ENHANCE" -eq 1 ]]; then
+  log_info "Ensuring gfpgan is installed for --face-enhance..."
+  colab_cmd exec -s "$JOB" --timeout "$TIMEOUT" <<'EOF'
+%%bash
+set -euo pipefail
+python3 -c "import gfpgan" 2>/dev/null || pip install -q gfpgan
+EOF
+fi
 
 if [[ "$SKIP_SMOKE" -eq 0 ]]; then
   log_info "Running ${TEST_SECONDS}s smoke test before full upscale..."
@@ -117,13 +177,13 @@ if [[ "$SKIP_SMOKE" -eq 0 ]]; then
 %%bash
 set -euo pipefail
 python3 /content/upscale_video.py \
-  --input "${REMOTE_IN}" \
-  --output "/content/smoke_test.mp4" \
-  --target-height "${TARGET_HEIGHT}" \
-  --denoise "${DENOISE}" \
-  --batch-size "${BATCH_SIZE}" \
-  --tile "${TILE}" \
-  --test-seconds "${TEST_SECONDS}"
+  --input ${q_in} \
+  --output /content/smoke_test.mp4 \
+  --target-height ${q_height} \
+  --denoise ${q_denoise} \
+  --batch-size ${q_batch} \
+  --tile ${q_tile} \
+  --test-seconds ${q_test_sec}${EXTRA_FLAGS}
 EOF
 fi
 
@@ -132,13 +192,13 @@ colab_cmd exec -s "$JOB" --timeout "$TIMEOUT" <<EOF
 %%bash
 set -euo pipefail
 python3 /content/upscale_video.py \
-  --input "${REMOTE_IN}" \
-  --output "${REMOTE_OUT}" \
-  --target-height "${TARGET_HEIGHT}" \
-  --denoise "${DENOISE}" \
-  --batch-size "${BATCH_SIZE}" \
-  --tile "${TILE}" \
-  --fps "${FPS}"
+  --input ${q_in} \
+  --output ${q_out} \
+  --target-height ${q_height} \
+  --denoise ${q_denoise} \
+  --batch-size ${q_batch} \
+  --tile ${q_tile} \
+  --fps ${q_fps}${EXTRA_FLAGS}
 EOF
 
 log_info "Downloading result to ${OUTPUT}..."
